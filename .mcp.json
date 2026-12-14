@@ -12,12 +12,8 @@
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
-        "C:\\Users\\yigit\\Desktop\\Yazilim\\VoiceDictation"
+        "${CLAUDE_PROJECT_DIR:-.}"
       ]
-    },
-    "fetch": {
-      "command": "python",
-      "args": ["-m", "mcp_server_fetch"]
     }
   }
 }
