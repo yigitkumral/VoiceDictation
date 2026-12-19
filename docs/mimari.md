@@ -60,7 +60,7 @@ terimler 40 token ile kesilir; toplam en fazla 200 token, 223 sınırının alt�
 Mac yolunda daha muhafazakâr UTF-8 byte sınırı kullanılır. Bağlam için ayrı bir dil modeli çalışmaz.
 Kaynak hazır değilse veya kimlik değişmişse genel ipuçlarıyla dikte devam eder.
 
-Qwen ayrı kalıcı yerel alt süreçtir. Mevcut model CUDA0 doğrulanırsa GPU'ya yüklenir; başlatma,
+Whisper ve Qwen ilk kayıtta yüklenir, 10 dakika kullanılmayınca bırakılır. Qwen ayrı yerel alt süreçtir. Mevcut model CUDA0 doğrulanırsa GPU'ya yüklenir; başlatma,
 ön ısıtma veya çalışma zamanı GPU hatasında CPU yedeği vardır. Hazır olmayan model bekletmez; ham
 metin korunur. Temizlik en fazla 1200 karakter ve 12 saniye ile sınırlıdır. Normal kapanış yalnız
 uygulamanın sahip olduğu süreci kapatır.

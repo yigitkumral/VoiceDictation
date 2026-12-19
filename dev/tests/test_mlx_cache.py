@@ -20,6 +20,7 @@ def load(*names, **extra):
               INITIAL_PROMPT="fixed", mx=Mock(), mlx_whisper=Mock(), _has_speech=lambda audio: True,
               _whisper_context=lambda context: ("fixed", "hints"), _clean_transcription=lambda t: t,
               _strip_known_artifacts=lambda t, **kw: t, _dedupe_repeated_segments=lambda t, **kw: t)
+    ns.update(load_model=Mock(), _whisper_loaded=lambda: False)
     ns.update(extra)
     for node in TREE.body:
         if isinstance(node, ast.FunctionDef) and node.name in names:
@@ -29,7 +30,7 @@ def load(*names, **extra):
 
 class MlxCacheTests(unittest.TestCase):
     def setUp(self):
-        self.ns = load("_release_mlx_cache", "load_model", "quick_transcribe", "_transcribe_audio_path",
+        self.ns = load("_release_mlx_cache", "quick_transcribe", "_transcribe_audio_path",
                        _vad_prefilter=lambda audio, sampling_rate: (audio, None), LECTURE_AGGRESSIVE_CLEANUP=False,
                        _finalize_segments=lambda segments, aggressive: (segments, "Merhaba"))
         self.calls = []
@@ -45,7 +46,10 @@ class MlxCacheTests(unittest.TestCase):
         self.ns["mlx_whisper"].transcribe.side_effect = transcribe
 
     def test_load_sets_limit_before_warmup_then_clears(self):
-        self.ns["load_model"]()
+        ns = load("_release_mlx_cache", "load_model", mx=self.ns["mx"], mlx_whisper=self.ns["mlx_whisper"],
+                  transcribe_lock=self.ns["transcribe_lock"])
+        with ns["transcribe_lock"]:
+            ns["load_model"]()
         self.assertEqual(self.calls, [("limit", 64 << 20), ("transcribe",), ("clear",)])
         self.assertEqual(self.lock_seen, [True])
 

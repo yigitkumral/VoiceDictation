@@ -2,6 +2,8 @@
 
 Bu dosyada yalnız açık işler durur. Kapanan madde buradan silinir ve [CHANGELOG.md](CHANGELOG.md) dosyasına yazılır.
 
+- [ ] Modellerin boşta bırakılması (19 Aralık 2026): Mac'te `git pull` ve daemon'ın yeniden başlatılması; iki makinede gerçek mikrofonla uzun aradan sonraki ilk diktenin kabulü.
+- [ ] `test_remote_dictation.ServerTests.test_dictate_and_prepare` Windows'ta ara sıra `WinError 10053` ile düşer (bilinmeyen yolda gövde okunmadan yanıt veriliyor); ürün davranışını etkilemez.
 - [ ] Mac masaüstü diktesinde pane bağlamının gerçek kullanım kabulü: Terminal'de ilk dikte Otomasyon iznini sorar; izin sonrası tanıda `conversation` görülmeli. iTerm2 başlık biçimi denenmedi.
 - [ ] Dikte kaydına üst süre sınırı düşün: 25 Ekim 16:24'te ortam konuşmasından yanlış wake ile açılan kayıt 32,5 dk sürdü (ortam konuşması 30 sn konuşmasızlık zaman aşımını tetiklemiyor). Wake word kaldırılırsa yeniden değerlendirilir.
 - [ ] Mac'te gerçek dört parmak → kayıt → durdurmada bitiş tonu → sessiz yapıştırma akışının kullanıcı kabulünü tamamla; dört parmak dokunuşun Mission Control/uygulama geçişi gibi sistem hareketleriyle çakışmadığını sına. Yeni başlatıcının mikrofon, Erişilebilirlik ve Giriş İzleme izinleri verildi; yeniden açılışta güven uyarısı yok. Eski ortam `.local/migration-20261025/` altında kullanım kabulüne kadar korunuyor.

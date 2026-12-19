@@ -1,5 +1,13 @@
 # CHANGELOG — VoiceDictation
 
+## 19 Aralık 2026 — Modeller kullanınca yüklenir, 10 dakika boşta kalınca bırakılır
+
+- Whisper ve temizlik sunucusu (`llama-server`) açılışta yüklenmez. Kayıt başlayınca, uzak dikte `/hazirla` çağırınca, wake word ya da toplantı kaydı açılınca arka planda yüklenir; 10 dakika kullanılmayınca bellekten bırakılır (`MODEL_IDLE_SECONDS`). Wake word açıkken, toplantıda ve kayıt sürerken bırakılmaz. Davranış: [nasıl çalışır](nasil-calisir.md).
+- Neden: Herdr Garden diktesi Zugzwang Diktasyon'a geçiyor; aynı model aynı makinede sürekli iki kez yüklü durmasın.
+- X3 (gerçek daemon): ekran kartı belleği 6,3 → 1,9 GB, `llama-server` kapandı. Soğuk ilk dikte 4,5 sn; kayıt başında yükleme başladığı için 4 sn'lik konuşmadan sonra yanıt 0,53 sn.
+- Mac (ayrı süreç): Whisper yüklüyken 2,1 GB, bırakılınca 0,55–0,67 GB; yeniden yükleme 0,63 sn. Mac daemon'u henüz yeni sürümle açılmadı.
+- 250 Python testi geçti, 5'i atlandı (10'u yeni, `dev/tests/test_model_idle.py`).
+
 ## 4 Kasım 2026 — Mac: temizlik sunucusunun bellek kullanımı
 
 - Mac'te `llama-server` CPU'da ağırlıkları `CPU_REPACK` ile anonim belleğe ikinci kez kopyalıyordu (1743 MiB). `--no-repack` bu kopyayı kaldırır; `-t 6` yavaşlamayı karşılar, `--cache-ram 0` ve `-c 1536` kalanı kısar. Windows argümanları değişmedi.

@@ -275,15 +275,17 @@ class RecordingWakeTests(unittest.TestCase):
                   recording_lock=threading.RLock(), listen_lock=threading.Lock(),
                   audio_lock=threading.Lock(), listen_frames=["recent audio"], audio_frames=[],
                   _capture_context_source=Mock(return_value=source), sound_recording=Mock(),
-                  stop_word_checker=Mock())
+                  stop_word_checker=Mock(), _warm_models=Mock())
         with patch.object(threading, "Thread") as worker:
             self.assertTrue(ns["do_start_recording"](provisional=True))
+            ns["_warm_models"].assert_not_called()
             self.assertEqual(ns["sm"].state, ns["State"].RECORDING)
             self.assertEqual(ns["audio_frames"], ["recent audio"])
             ns["sound_recording"].assert_not_called()
             worker.assert_not_called()
             ns["_announce_recording"](ns["_recording_id"], source)
             ns["sound_recording"].assert_called_once()
+            ns["_warm_models"].assert_called_once()
             worker.assert_called_once_with(target=ns["stop_word_checker"], args=(1, source), daemon=True)
 
     def setup_loop(self):
@@ -350,14 +352,15 @@ class RecordingWakeTests(unittest.TestCase):
 class ModelCallTests(unittest.TestCase):
     def test_cancelled_waiter_never_starts_whisper(self):
         ns = load("quick_transcribe", "_whisper_context")
-        ns.update(_has_speech=lambda audio: True, transcribe_lock=threading.Lock(), model=Mock())
+        ns.update(_has_speech=lambda audio: True, transcribe_lock=threading.Lock(), model=Mock(), load_model=Mock())
         self.assertEqual(ns["quick_transcribe"](np.ones(1600), valid=lambda: False), "")
+        ns["load_model"].assert_not_called()
         ns["model"].transcribe.assert_not_called()
 
     def test_dynamic_terms_are_passed_to_hotwords(self):
         ns = load("quick_transcribe", "_whisper_context")
         ns.update(_has_speech=lambda audio: True, transcribe_lock=threading.Lock(), IS_MAC=False,
-                  INITIAL_PROMPT="fixed", model=Mock(), _clean_transcription=lambda t: t,
+                  INITIAL_PROMPT="fixed", model=Mock(), load_model=Mock(), _clean_transcription=lambda t: t,
                   _strip_known_artifacts=lambda t, **kw: t, _dedupe_repeated_segments=lambda t, **kw: t)
         ns["model"].transcribe.return_value = ([SimpleNamespace(text="Merhaba")], None)
         self.assertEqual(ns["quick_transcribe"](np.ones(1600), context="project, branch"), "Merhaba")

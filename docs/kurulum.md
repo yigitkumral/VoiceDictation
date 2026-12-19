@@ -150,7 +150,7 @@ Git kodu ve belgeleri taşır; veri git dışında kalır ve cihazlar arasında 
 1. Repoyu git ile klonla ya da `git pull` ile güncelle. Dosya kopyalayarak taşıma: Windows'ta `.sh` dosyaları CRLF satır sonuyla açılabilir ve macOS'ta çalışmaz.
 2. **Yalnız `.local/data/`** klasörünü aynı yere kopyala. Kaynak eski cihaz ya da `Yazilim` yedeği olabilir.
 3. `./dev/scripts/setup.sh` (macOS) veya `dev\scripts\setup.bat` (Windows) çalıştır. Bu adım venv'i kurar; Windows'ta Startup kısayolunu da yazar. Eski bir venv varsa paketler `dev/requirements.txt` alt sınırlarına yükseltilir.
-4. İlk açılışta Whisper turbo modeli `~/.cache/huggingface/hub/` klasörüne iner; bu adım bir kez internet ister. macOS'ta model `mlx-community/whisper-turbo`, boyutu yaklaşık 1,6 GB. `.local/` klasörü kendiliğinden oluşur.
+4. Whisper turbo modeli ilk dikte sırasında `~/.cache/huggingface/hub/` klasörüne iner ve o dikte inmenin bitmesini bekler; kurulumdan sonra kısa bir deneme kaydı yap. Bu adım bir kez internet ister. macOS'ta model `mlx-community/whisper-turbo`, boyutu yaklaşık 1,6 GB. `.local/` klasörü kendiliğinden oluşur.
 5. Ajan ayarlarını yeniden oluştur:
    - `.mcp.json` Git'le gelir; sır gerekirse değeri Git dışı `.local/.env`'e yaz (uygulamanın yerel ayar yükleyicisi okur).
    - `.codex/config.toml` dosyasını iFonzo'nun `docs/tools-global/codex/sync-claude.py --apply` komutuyla üret.

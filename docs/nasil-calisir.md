@@ -126,14 +126,25 @@ terim olabilir; uzak yol üzerinde yerel Git çalıştırılmaz. Tray **Bağlam:
 **genel dikte** veya **sohbet kimliği/metni hazır değil** durumunu gösterir. Mimari ve kaynak/çıktı
 ayrımı [mimari.md](mimari.md), doğrulama sınırları [oturum kaydındadır](sessions/2026-10-24-conversation-context/README.md).
 
+### Modellerin yüklenmesi
+
+Whisper ve temizlik modeli açılışta yüklenmez (19 Aralık 2026). Kayıt kesinleşince, uzak diktenin `/hazirla`
+isteğinde, toplantı başlarken ve anahtar kelime dinlemesi açılınca `_warm_models` ikisini arka planda yükler; ses bu
+sırada kaydedilmeye devam eder, çözümleme modelin yüklenmesini bekler. `MODEL_IDLE_SECONDS` (600) boyunca
+kullanılmayan modeller `_unload_idle_models` ile bırakılır. Kayıt, toplantı, süren çözümleme ve açık anahtar kelime
+dinlemesi kullanım sayılır. Windows'ta ekran kartı doluysa Whisper o yükleme için işlemcide çalışır; daha yavaştır ama
+kayıt kaybolmaz. Sonraki yüklemede ekran kartı yeniden denenir.
+
 ### Yerel metin temizliği
 
 ⚙ Ayarlar → **Yerel Metin Temizliği**, model ve çalıştırıcı mevcutsa başlangıçta açıktır; eksikse kapalıdır
 ve açılamaz. Tray'den kapatılabilir; seçim RAM'dedir. Sonraki başlangıçta dosyalar mevcutsa yine açılır.
-Menü modelin **(hazır)**, **(hazır değil)** veya **(model yok)** durumunu gösterir. Kapalı temizliği
-yeniden açmak sunucuyu başlatmayı veya başarısız başlangıcı yeniden denemeyi tetikler.
+Menü modelin **(hazır)**, **(hazır değil)**, **(kullanınca yüklenir)** veya **(model yok)** durumunu gösterir.
+Kapalı temizliği yeniden açmak ya da yeni bir kayıt, sunucuyu başlatmayı veya başarısız başlangıcı yeniden
+denemeyi tetikler.
 Uygulama model veya çalıştırıcı indirmez. Mevcut Qwen3-1.7B-Q8_0 (Apache-2.0, 1,83 GB) modeli,
-llama.cpp `llama-server` çalıştırıcısında (MIT) başlangıçta arka planda yüklenir ve bellekte kalır.
+llama.cpp `llama-server` çalıştırıcısında (MIT) kayıt başlarken arka planda yüklenir ve Whisper ile birlikte
+10 dakika kullanılmayınca kapanır ([Modellerin yüklenmesi](#modellerin-yüklenmesi)).
 Windows'ta aynı model için onaylı b11852 CUDA 13.4 çalıştırıcısı `.local/llama-cuda/`, CPU yedeği
 `.local/llama/` altındadır. `--list-devices` ile CUDA0 doğrulanırsa `--device CUDA0 -ngl all` seçilir.
 Mac'te sunucu CPU'da `--no-repack -t 6 --cache-ram 0 -c 1536` ile açılır: ağırlıklar dosya sayfalarından
@@ -302,7 +313,8 @@ Ayarlar `dev/dictation.py` içindeki sabitlerdir; ayar dosyası yoktur. Ortam de
 | Sabit | Değer | Etkisi |
 |---|---|---|
 | `MODEL_SIZE`, `LECTURE_MODEL_SIZE` | `"turbo"` | Whisper large-v3-turbo (macOS: `mlx-community/whisper-turbo`) |
-| `MLX_CACHE_LIMIT_BYTES` | 64 MB | Yalnız macOS: MLX'in boşta tuttuğu tampon sınırı; her Whisper çağrısından sonra bu tamponlar ayrıca bırakılır, model ağırlıkları bellekte kalır |
+| `MLX_CACHE_LIMIT_BYTES` | 64 MB | Yalnız macOS: MLX'in boşta tuttuğu tampon sınırı; her Whisper çağrısından sonra bu tamponlar ayrıca bırakılır |
+| `MODEL_IDLE_SECONDS` | 600 | Bu süre kullanılmayan Whisper ve temizlik modeli bellekten bırakılır (sn) |
 | `WAKE_WORD_DEFAULT` | `"diktasyon"` | Varsayılan wake word |
 | `INITIAL_PROMPT` | Terim listesi | Türkçe ve teknik kelimelere çözümleme önceliği |
 | `SILENCE_THRESHOLD` | `0.008` | Dikte kaydında konuşma algılama eşiği |

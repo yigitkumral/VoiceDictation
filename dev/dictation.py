@@ -222,6 +222,7 @@ if IS_WIN:
 import io
 import wave
 import struct
+import gc
 import tempfile
 import subprocess
 import numpy as np
@@ -260,6 +261,7 @@ MLX_MODEL_REPO = "mlx-community/whisper-turbo"
 MLX_LECTURE_MODEL_REPO = "mlx-community/whisper-turbo"
 # MLX'in serbest birakip elde tuttugu tampon siniri (agirliklar haric). Olcum: docs/CHANGELOG.md, 2 Kasim 2026.
 MLX_CACHE_LIMIT_BYTES = 64 * 1024 * 1024
+MODEL_IDLE_SECONDS = 600  # bu kadar kullanilmayan Whisper ve temizlik modeli bellekten birakilir
 
 # Platform-aware device secimi
 def _detect_device():
@@ -479,6 +481,7 @@ transcribe_lock = threading.Lock()  # MLX GPU ayni anda tek transcribe
 audio_stream = None
 _last_audio_callback = 0  # watchdog icin son callback zamani
 model = None
+_model_used_at = 0.0  # son kullanim (monotonic); transcribe_lock icinde yazilir
 speech_detected = False
 last_speech_time = 0
 listen_speech_detected = False
@@ -582,7 +585,7 @@ def _toggle_cleanup():
     if _cleanup_available():
         cleanup_enabled = not cleanup_enabled
         if cleanup_enabled:
-            _start_cleanup_server()
+            _warm_models()
 
 
 def _cleanup_menu_label():
@@ -593,6 +596,8 @@ def _cleanup_menu_label():
         ready = (server is not None and server["ready"].is_set()
                  and server["process"] is not None and server["process"].poll() is None)
         backend = server.get("backend", "") if server else ""
+    if server is None:
+        return "Yerel Metin Temizliği (kullanınca yüklenir)"
     label = "GPU" if backend == "CUDA0" else "CPU"
     return "Yerel Metin Temizliği" + (f" ({label}, hazır)" if ready else " (hazır değil)")
 
@@ -827,6 +832,8 @@ def _start_menubar_gui():
             wake_word_enabled = not wake_word_enabled
             state = "ACIK" if wake_word_enabled else "KAPALI"
             log.info(f"[WAKE] Anahtar kelime: {state}")
+            if wake_word_enabled:
+                _warm_models()
 
         def on_trackpad(self, _):
             mac_trackpad.set_enabled(not mac_trackpad.enabled)
@@ -908,6 +915,8 @@ def _start_tray_gui():
         wake_word_enabled = not wake_word_enabled
         state = "ACIK" if wake_word_enabled else "KAPALI"
         log.info(f"[WAKE] Anahtar kelime: {state}")
+        if wake_word_enabled:
+            _warm_models()
 
     def on_lecture_toggle(icon, item):
         if lecture_active:
@@ -1074,29 +1083,92 @@ def _release_mlx_cache():
         log.warning(f"[MLX] Onbellek temizlenemedi: {type(e).__name__}: {e}")
 
 
+def _whisper_loaded():
+    if IS_MAC and USE_MLX:
+        return sys.modules["mlx_whisper.transcribe"].ModelHolder.model is not None
+    return model is not None
+
+
 def load_model():
-    global model
+    """Whisper bellekte degilse yukler, kullanim zamanini yazar. transcribe_lock icinde cagrilir."""
+    global model, _model_used_at
+    _model_used_at = time.monotonic()
+    if _whisper_loaded():
+        return
     log.info(f"[...] Model yukleniyor: {MODEL_SIZE} ({DEVICE})...")
     log.info("   (Ilk seferde model indirilecek, birkac dakika surebilir)")
+    _dummy = np.zeros(SAMPLE_RATE, dtype=np.float32)
     if IS_MAC and USE_MLX:
         mx.set_cache_limit(MLX_CACHE_LIMIT_BYTES)
         # mlx-whisper: ilk transcribe'da model otomatik yuklenir, warm-up yapalim
-        _dummy = np.zeros(SAMPLE_RATE, dtype=np.float32)
-        with transcribe_lock:
-            try:
-                mlx_whisper.transcribe(_dummy, path_or_hf_repo=MLX_MODEL_REPO, language="tr")
-            finally:
-                _release_mlx_cache()
-        log.info("[OK] Model hazir! (MLX — Apple Silicon GPU)")
+        try:
+            mlx_whisper.transcribe(_dummy, path_or_hf_repo=MLX_MODEL_REPO, language="tr")
+        finally:
+            _release_mlx_cache()
     else:
-        model = WhisperModel(MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE)
-        if DEVICE == "cuda":
-            log.info("[...] GPU warm-up yapiliyor...")
-            _dummy = np.zeros(SAMPLE_RATE, dtype=np.float32)
-            list(model.transcribe(_dummy, language="tr")[0])
-            log.info("[OK] GPU hazir!")
-        else:
-            log.info("[OK] Model hazir!")
+        try:
+            loaded = WhisperModel(MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE)
+            if DEVICE == "cuda":
+                list(loaded.transcribe(_dummy, language="tr")[0])
+        except Exception as e:
+            if DEVICE != "cuda":
+                raise
+            # Ekran karti dolu olabilir: kayit kaybolmasin, bu seferlik islemcide coz.
+            log.warning(f"[MODEL] Ekran kartina yuklenemedi ({type(e).__name__}); islemci kullaniliyor.")
+            loaded = WhisperModel(MODEL_SIZE, device="cpu", compute_type="int8")
+        model = loaded
+    _model_used_at = time.monotonic()
+    log.info("[OK] Model hazir!")
+
+
+def _warm_models():
+    """Kayit basinda cagrilir: modeller konusma surerken arka planda yuklenir, kayit bunu beklemez."""
+    def warm():
+        with transcribe_lock:
+            _start_cleanup_server()
+            try:
+                load_model()
+            except Exception as e:
+                log.error(f"[MODEL] Yuklenemedi: {type(e).__name__}: {e}")
+
+    threading.Thread(target=warm, daemon=True, name="dictation-warm").start()
+
+
+def _unload_idle_models():
+    """MODEL_IDLE_SECONDS kullanilmayan modelleri birakir. Kayit, toplanti ve acik wake dinlemesi kullanim sayilir."""
+    global model, _model_used_at
+    if not transcribe_lock.acquire(blocking=False):
+        return  # cozumleme suruyor
+    try:
+        if wake_word_enabled or lecture_active or sm.state != State.LISTENING:
+            _model_used_at = time.monotonic()
+            return
+        if time.monotonic() - _model_used_at < MODEL_IDLE_SECONDS:
+            return
+        loaded = _whisper_loaded()
+        if not loaded and _cleanup_server is None:
+            return
+        _stop_cleanup_server()
+        if loaded:
+            if IS_MAC and USE_MLX:
+                holder = sys.modules["mlx_whisper.transcribe"].ModelHolder
+                holder.model = holder.model_path = None
+            else:
+                model = None
+            gc.collect()
+            if IS_MAC and USE_MLX:
+                _release_mlx_cache()
+        log.info("[MODEL] Bosta; modeller bellekten birakildi.")
+    finally:
+        transcribe_lock.release()
+
+
+def _model_idle_worker():
+    while not should_quit.wait(30):
+        try:
+            _unload_idle_models()
+        except Exception as e:
+            log.warning(f"[MODEL] Bosta birakma basarisiz: {type(e).__name__}: {e}")
 
 
 def _has_speech(audio_data, threshold=SILENCE_THRESHOLD):
@@ -1442,6 +1514,7 @@ def quick_transcribe(audio_data, beam_size=3, context="", valid=None):
         with transcribe_lock:
             if valid is not None and not valid():
                 return ""
+            load_model()
             initial, hints = _whisper_context(context)
             _diagnostic_event("whisper_request", model=MODEL_SIZE, device=DEVICE,
                               initial_prompt=(hints + "\n" + initial).strip() if IS_MAC else initial,
@@ -1607,6 +1680,7 @@ def _transcribe_audio_path(audio, beam_size=5, word_timestamps=False):
         # ciktisini prompt'a sokarak tekrar etmesin (Hakan Hoca'da 70dk "Altyazi M.K."
         # zincirinin acik sebebi).
         with transcribe_lock:
+            load_model()
             try:
                 result = mlx_whisper.transcribe(
                     filtered_audio, path_or_hf_repo=MLX_LECTURE_MODEL_REPO,
@@ -1645,9 +1719,8 @@ def _transcribe_audio_path(audio, beam_size=5, word_timestamps=False):
                     ]
                 segments.append(seg)
     else:
-        if model is None:
-            raise RuntimeError("Model henuz yuklenmedi (load_model cagir).")
         with transcribe_lock:
+            load_model()
             segs, _info = model.transcribe(
                 audio, language="tr", initial_prompt=INITIAL_PROMPT,
                 beam_size=beam_size, vad_filter=True,
@@ -2298,6 +2371,7 @@ def start_lecture_recording():
             sound_error()
             return False
 
+    _warm_models()
     sound_recording()
     log.info("[LECTURE] Toplanti kaydi basladi (canli LIVE gecici, kayit bitince WAV+MD .local/data/ altina yazilir)")
     log.info(f"[LECTURE] Canli (gecici) MD: {lecture_live_md_path}")
@@ -4203,6 +4277,7 @@ def do_start_recording(provisional=False):
 
 def _announce_recording(record_id, source):
     # Tek basma kesinlesince ton ve baglam/wake kontrolu baslar; ses zaten tamponda.
+    _warm_models()
     sound_recording()
     threading.Thread(target=stop_word_checker, args=(record_id, source), daemon=True).start()
 
@@ -4451,7 +4526,8 @@ def _remote_selection(pane_id, machine_label):
 
 
 def _remote_prepare(pane_id, machine_label):
-    """Kayit basinda: pane'in sohbet baglamini dikte gelene kadar (en cok 90 sn) tazele."""
+    """Kayit basinda: modelleri yukle, pane'in sohbet baglamini dikte gelene kadar (en cok 90 sn) tazele."""
+    _warm_models()
     stop = threading.Event()
     with _remote_lock:
         _remote_state["stop"].set()
@@ -5157,8 +5233,6 @@ def _run_headless_transcribe(file_path, aggressive=False):
         log.error(f"[HEADLESS] Dosya bulunamadi: {file_path}")
         return 1
 
-    load_model()
-
     out = transcribe_file_to_markdown(file_path)
     if out:
         print(f"\n[OK] Transkript yazildi: {out}")
@@ -5225,15 +5299,15 @@ def main():
                                       timestamp=time.strftime("%Y-%m-%dT%H:%M:%S%z")))
     except OSError:
         log.warning("[TANI] Tani kaydi baslatilamadi; dikte devam ediyor.")
-    _start_cleanup_server()
     from dev.context_source import ContextCache
     conversation_cache = ContextCache(_herdr_json, profiles=lambda: herdr_profiles)
     atexit.register(conversation_cache.close)
     threading.Thread(target=_context_monitor, daemon=True, name="dictation-context").start()
 
-    load_model()
+    # Modeller acilista yuklenmez: ilk kayitta yuklenir, bosta birakilir.
+    threading.Thread(target=_model_idle_worker, daemon=True, name="dictation-model-idle").start()
 
-    # Vault (iPhone/iPad) uzak diktesi: yalniz 127.0.0.1, model yuklendikten sonra
+    # Vault (iPhone/iPad) uzak diktesi: yalniz 127.0.0.1
     remote_cache = ContextCache(_herdr_json, profiles=_remote_profiles)
     atexit.register(remote_cache.close)
     from dev.remote_dictation import start_server
